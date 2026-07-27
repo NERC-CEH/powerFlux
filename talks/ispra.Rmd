@@ -1,0 +1,230 @@
+---
+title: "Guidelines for statistical inference from chamber measurements of N$_2$O fluxes"
+author:
+- Peter Levy
+- Nick Cowan
+date: "2023-06-07"
+output:
+  beamer_presentation:
+    toc: no
+    includes:
+      in_header: "preamble.tex"
+  html_document:
+    fig_caption: no
+    fig_height: 6
+    toc: no
+    keep_tex: yes
+  slidy_presentation: default
+  ioslides_presentation: default
+  powerpoint_presentation: default
+institute: UK Centre for Ecology and Hydrology
+---
+
+<!--- { rendering -->
+```{r rendering, eval=FALSE, echo=FALSE}
+library(rmarkdown)
+knitr::opts_chunk$set(echo=FALSE, results="asis", warning=FALSE, message=FALSE, cache=FALSE)
+options(xtable.comment = FALSE) # suppress comments from xtable
+system.time(render("ispra.Rmd"))
+```
+<!--- } -->
+
+<!--- { startup -->
+```{r, startup, eval=TRUE, include=FALSE}
+here::i_am("talks/ispra.Rmd")
+library(fs)
+library(units)
+library(readxl)
+library(ggplot2)
+library(ggforce)
+library(lme4)
+library(data.table)
+library(viridis)
+library(hrbrthemes)
+library(powerFlux)
+```
+<!--- } -->
+
+
+<!--- { Background -->
+# Measuring instantaneous N2O flux
+![](./ispra_files/measuringN2O_1.pdf){width=50%}
+<!--- } -->
+
+<!--- { Background -->
+# Measuring cumulative N2O flux
+![](./ispra_files/measuringN2O_2.pdf){height=100%}
+<!--- } -->
+
+<!--- { Background -->
+# Measuring cumulative N2O flux
+Simple naive averaging and trapezoidal integration
+
+Problems:
+
+- does not account for the lognormal spatial variability
+- ``unbiased'', but will usually underestmate mean
+- very sensitive to noise in the data
+- no straightforward way to quantify uncertainty
+- no way to extrapolate
+- no prior information is incorporated
+
+Can we use process-models instead?
+<!--- } -->
+
+<!--- { Background -->
+# Measuring cumulative N2O flux
+Simple naive averaging and trapezoidal integration
+
+
+```{r, fig.show='animate', interval = 2, results='hide', echo=FALSE, animation.hook = 'gifski'}
+set.seed(448)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+```
+
+<!--- } -->
+
+
+<!--- { Background -->
+# Models of Nitrification and Denitrification (e.g. DNDC)
+![](./ispra_files/Structure-DNDC-model.png){width=90%}
+<!--- } -->
+
+<!--- { Background -->
+# Microbial Growth Phases
+![](./ispra_files/bacterial_growth_curve.jpg){width=90%}
+<!--- } -->
+
+<!--- { Dynamic response -->
+# Dynamic response
+![](./ispra_files/dndc_example-1.pdf){height=80%}
+<!--- } -->
+
+<!--- { Environmental responses -->
+# Environmental responses
+![](./ispra_files/WFPS_Nform.png){width=90%}
+Water-filled pore space (%)
+<!--- } -->
+
+<!--- { Environmental responses -->
+# Environmental responses
+![](./ispra_files/Flechard_response_3D.png){width=90%}
+<!--- } -->
+
+<!--- { Spatial response -->
+# Predicted spatial response
+
+Given normally distributed inputs: nitrogen substrate, microbial mass/activity, soil moisture, temperature ...
+\begin{flalign*}
+  F_{N_{2}O} &\sim \mathtt{Lognormal}(\mu, \sigma)
+\end{flalign*}
+```{r, ln_plot, eval=TRUE, echo=FALSE, include=TRUE}
+x <- seq(0, 20, by = 0.1)
+y1 <- dlnorm(x, 0, 1)
+plot(x, y1, col = "black", type = "l", ylab = "Count")
+y2 <- dlnorm(x, 1, 1)
+lines(x, y2, col = "green", type = "l")
+y3 <- dlnorm(x, 2, 2)
+lines(x, y3, col = "red", type = "l")
+y4 <- dlnorm(x, 2.5, 0.9)
+lines(x, y4, col = "blue", type = "l")
+```
+<!--- } -->
+
+<!--- { Validation -->
+# Measurement variability
+![](./ispra_files/LP S5 2018 240518_Rformat.csv_N2O.pdf){width=80%}
+<!--- } -->
+
+<!--- { Spatial response -->
+# Spatial response
+![](./ispra_files/Fn2o_vsTime_EC_ChambersinclSkyline.png){width=100%}
+<!--- } -->
+
+<!--- { Spatial response -->
+# Spatial response
+![](./ispra_files/spatial_hetero_n2o.pdf){width=100%}
+<!--- } -->
+
+<!--- { Background -->
+# "Validation"
+![](./ispra_files/DNDC_pred_vsObs_Abdalla.jpg){width=100%}
+\tiny
+Abdalla et al. Environmental Pollution 2020, 262, 114199. https://doi.org/10.1016/j.envpol.2020.114199
+\normalsize
+<!--- } -->
+
+<!--- { Background -->
+# "Validation"
+![](./ispra_files/DNDC_pred_vsObs_Macharia.jpg){width=70%}
+
+\tiny
+Macharia et al. Heliyon. 2021, 7(5). doi: 10.1016/j.heliyon.2021.e06977
+\normalsize
+<!--- } -->
+
+
+<!--- {Issues -->
+# Issues
+
+1. Timing of peaks is unpredictable
+2. Lognormal distribution in space makes interpretation difficult
+3. Responses to treatments, soil moisture and temperature difficult to discern
+4. In effect, large stochastic variation.
+5. Adding more detailed processes does not help.
+<!--- } -->
+
+<!--- {Issues -->
+# Solutions
+
+- Use data assimilation / Bayesian approach to combine model and data
+- Hierarchical model to link individual measurements to parameters at a higher scale
+- allows timing of peaks to vary
+- use simplified environmental response
+- account for lognormal spatial distribution
+- use Bayesian estimation for uncertainty
+
+\begin{flalign*}
+  F_{N_{2}O} &= \mathtt{dlnorm}(t, \Delta, k) N_\mathrm{in} \Omega^{\lambda} \\
+      \lambda &= f(\theta, T)
+\end{flalign*}
+
+<!--- } -->
+
+<!--- {Meta-model -->
+# Meta-model
+
+Model the dynamic response of DNDC
+
+- allows timing of peaks to vary
+- use simplified environmental response
+- account for lognormal spatial distribution
+- use Bayesian estimation for uncertainty
+
+To obtain the flux of N$_2$O at time $t$ following fertilisation:
+\begin{flalign*}
+  F_{N_{2}O} &= \mathtt{dlnorm}(t, \Delta, k) N_\mathrm{in} \Omega^{\lambda} \\
+      \lambda &= f(\theta, T)
+\end{flalign*}
+
+![](./ispra_files/Flechard_response_3D.png){width=40%}
+<!--- } -->
+
+<!--- {Meta-model -->
+# Meta-model
+
+\begin{flalign*}
+  F_{N_{2}O} &= \mathtt{dlnorm}(t, \Delta, k) N_\mathrm{in} \Omega^{\lambda} \\
+      \lambda &= f(\theta, T)
+\end{flalign*}
+
+- Fit to WP1-2 data
+- Examine residual diurnal variation
+- Correct $\Omega$ values as necessary
+
+![](./ispra_files/Flechard_response_3D.png){width=60%}
+<!--- } -->

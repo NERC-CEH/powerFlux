@@ -25,7 +25,11 @@ pkgload::load_all(".")
 do_all <- FALSE # TRUE
 ```
 
-## Introduction 
+```{r, setup, echo=FALSE}
+do_all <- FALSE # set TRUE to include the (slower) spatial-means simulation below
+```
+
+## Introduction
 This document describes the `powerFlux` R package for statistical power analysis and uncertainty quantification for chamber measurements of N$_2$O and CH$_4$ fluxes.  Most users will only use one or two functions `get_ci_flux` and `get_ci_omega`, which return the expected confidence intervals in instantaneous flux measurements and cumulative fluxes expressed as emission factors.
 
 ## Installation
@@ -137,6 +141,306 @@ p
 ```
 
 
+### Variation in CI with analyser noise
+
+Secondly, we see how CI is influenced by analyser noise, as quantified by $\sigma_\chi$.
+
+```{r}
+v_noise <- set_units(seq(1, 27, by = 3), nmol_n2o / mol)
+l_dt <- lapply(v_noise, function(i){get_dt_ci(sigma_chi = i)})
+dt_noise <- data.table::rbindlist(l_dt)
+p <- ggplot(dt_noise, aes(flux, prob))
+p <- p + geom_area(aes(fill = flux > ci_flux))
+p <- p + geom_line()
+p <- p + facet_wrap(~ sigma_chi) + ggtitle("Analyser sigma_chi in nmol/mol")
+p
+```
+
+### Combine sources of variation in CI
+
+We can plot the effect of both of these on CI as an image, showing how the percentage of fluxes which will be detectable (greater than the upper CI) varies with chamber height and analyser noise.
+
+```{r, eval=TRUE}
+dt <- data.table::data.table(expand.grid(height = v_height, sigma_chi = v_noise))
+dt[, ci_flux := get_ci_flux(height = height, sigma_chi = sigma_chi)]
+dt[, percent_detectable := get_percent_detectable(height = height, sigma_chi = sigma_chi)]
+
+p <- ggplot(dt, aes(height, sigma_chi, fill = percent_detectable,
+  text = paste("CI:", round(ci_flux, 3)))) +
+  geom_tile() +
+  viridis::scale_fill_viridis(discrete = FALSE) +
+  hrbrthemes::theme_ipsum()
+p
+```
+
+We can add further dimensions for measurement length and number of data points.
+
+## Uncertainty in Spatial Means
+The lognormal distribution of fluxes makes it more difficult to estimate the mean flux over an area at a given time. We can illustrate this by comparing the sampling error as a function of sample size for lognormal versus normally-distributed data. It is hard to compare like-with-like here, but we compare a
+lognormal distribution with both mean $\mu_{log}$ and standard deviation $\sigma_{log}$ equal to 1 on the log scale against a normal distribution
+with the same mean and standard deviation in original units, given by
+$\mu = \mathrm{exp}(\mu_{log} + \sigma_{log}^2/2)$
+  and $\sigma = \mathrm{exp}(\sigma_{log})$.
+
+Given these two distributions, we sample from these with a range of sample sizes and examine how close the sample mean is to the true mean. By repeating the simulation 10000 times, we can quantify how the typical error changes with sample size in normal and lognormally-distributed data.
+We express this as the coefficient of variation ($CV  = \sigma / \mu \times 100$).
+The figure below shows that the CV is twice as large for lognormally-distributed data at the equivalent sample size.
+
+```{r, eval = do_all}
+df_logn <- data.frame(t(sapply(c(3:20, 25, 30, 40), get_sigma_spatial, location = 1)))
+df_norm <- data.frame(t(sapply(c(3:20, 25, 30, 40), get_sigma_spatial, location = 1, dist_lognormal = FALSE)))
+df <- rbind(df_norm, df_logn)
+df$lognormal <- as.logical(df$dist_lognormal)
+p <- ggplot(df, aes(n_samples, cv, colour = lognormal))
+p <- p + geom_line()
+p
+```
+
 ## Uncertainty in Cumulative flux or Emission Factors
 
-tbc
+To examine the effect of the above uncertainties on cumulative fluxes at the field scale, we use output from the DNDC model to represent the true time course of fluxes following a fertiliser application. The `df_dndc` data bundled with the package shows daily values for several example sites, with an initial peak and declining to near zero by day 10. This is typical of output from DNDC and similar process-based models.
+
+```{r, eval=TRUE, echo=FALSE, fig.cap = "Fig x. DNDC model output."}
+mdf <- subset(df_dndc, site == "Edinburgh Grass")
+
+fit <- fit_gam_logn(mdf, "secs_since_fert", "Fn2o_nmol_m2_s")
+
+p <- ggplot(mdf, aes(days_since_fert, Fn2o_nmol_m2_s))
+p <- p + geom_ribbon(aes(ymin = set_units(0, nmol_n2o/m2/s), ymax = Fn2o_nmol_m2_s), fill = "grey", alpha = 0.5)
+p <- p + geom_line(aes(y = set_units(fit$Fpred_logn, nmol_n2o/m2/s)), colour = "black")
+p <- p + geom_point()
+p <- p + ylab(expression(paste(N[2]*"O flux")))
+p <- p + facet_wrap(~ site, scales = "free_y")
+p
+```
+
+Using this output as the time course of the true mean, we can simulate sets of chamber samples which might be realised, given specified spatial variability and analyser noise in the measurement system. We do this using the model of Levy et al (2018):
+
+$$ \mu_{t} = \mathtt{dlnorm}(t, \Delta, k) N_\mathrm{in} \Omega $$
+
+which gives the (arithmetic) mean flux at time $t$ following fertilisation with a quantity of nitrogen $N_\mathrm{in}$ and emission factor $\Omega$, and a time course given by the lognormal function with location $\Delta$ and scale $k$. At any time $t$, the N$_2$O flux has a lognormal distribution in space:
+
+$$ F \sim \ln\mathcal{N}(\mu_{\mathrm{log,}t}, \sigma_s^2)$$
+where
+$$ \mu_{\mathrm{log,}t} = \mathrm{log}(\mu_{t}) - 0.5 \sigma_s^2 $$
+
+where $\sigma_s$ is the spatial standard deviation of the log-transformed flux. `get_ci_omega` runs this simulation and returns the true and simulated cumulative flux / emission factor, plus several ways of expressing the uncertainty in it: the RMSD-based `F_cum_ci`/`omega_ci`, an empirical 95 % interval `omega_ci_lo`/`omega_ci_hi` from the quantiles of the simulations, and normalised percentages `omega_ci_norm_pc` and `omega_bias_norm_pc`. As examples, the figure below shows five realisations in turn.
+
+```{r, fig.show='animate', interval = 2, results='hide', echo=FALSE, animation.hook = 'gifski'}
+set.seed(448)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), plot_graph = TRUE)
+```
+
+The time course of the true mean is shown in black, and is the same in each case. Blue points show the true flux at each of the chamber locations, assuming a spatial variability given by $\sigma_s$ = 1.5. The red points show simulated measurements, with measurement noise in the system specified by $\sigma_\chi$ = 10 nmol/mol (the residual term in the regression of $d \chi$ versus $d t$ in Equation 2 above). This can be compared with the true cumulative flux, the area under the black curve. By iterating many times with different values representing spatial variability, measurement noise, time length, sampling intensity, and chamber height, we can examine the variation in the uncertainty in estimates of the cumulative flux.
+
+### Spatial variability
+Assume a range of spatial variability with no measurement noise.
+The uncertainty in the resulting cumulative flux is expressed as the coefficient of variation (CV): the standard deviation in the simulated estimates divided by the true mean $\times$ 100. We also show the bias: the mean difference between the simulated estimates and the true mean.
+
+```{r, sigma_s, eval=TRUE, echo=FALSE}
+n_sims <- 100 # 100 for speed; 1000-10000 for precision
+df_err <- data.frame(t(sapply(seq(0, 1, 0.1), function(x) {
+      get_ci_omega(sigma_chi = set_units(0, nmol_n2o / mol), sigma_s = x,
+      n_sims = n_sims, plot_graph = FALSE)
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(sigma_s,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- df_err
+```
+
+### Measurement noise
+Assume a range of measurement noise (analyser $\sigma_\chi$) with no spatial variability, and a chamber height of 23 cm.
+```{r, sigma_chi, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(0, 20, 2), function(x) {
+      get_ci_omega(sigma_chi = set_units(x, nmol_n2o / mol), sigma_s = 0,
+      n_sims = n_sims, plot_graph = FALSE)
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(sigma_chi,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Chamber height
+Assume a range of chamber heights with measurement noise ($\sigma_\chi$) of 10 nmol/mol.
+
+Chamber height interacts linearly with measurement noise.
+```{r, height, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(0.1, 1, 0.1), function(x) {
+      get_ci_omega(sigma_chi = set_units(10, nmol_n2o / mol), n_sims = n_sims,
+      plot_graph = FALSE, height = set_units(x, m))
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(height,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Sampling intensity: number of measurement days
+Assume a range of measurement days with other values at their defaults.
+```{r, n_days, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(2, 22, 2), function(x) {
+      get_ci_omega(n_sims = n_sims, plot_graph = FALSE,
+                         n_days = x)
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(n_days,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Sampling intensity: number of samples per flux measurement
+Assume a range of number of gas samples per flux measurement with other values at their defaults.
+```{r, n_gas, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(2, 22, 2), function(x) {
+      get_ci_omega(n_sims = n_sims, plot_graph = FALSE,
+                         n_gas = x)
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(n_gas,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Sampling intensity: number of flux measurements per day
+Assume a range of number of flux measurements per day (at each sampling interval) with other values at their defaults.
+```{r, n_mmnt_per_day, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(2, 22, 2), function(x) {
+      get_ci_omega(n_sims = n_sims, plot_graph = FALSE,
+                         n_mmnt_per_day = x)
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(n_mmnt_per_day,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Sampling intensity: length of chamber closure for flux measurement
+Assume a range of chamber closure times for flux measurement, with other values at their defaults.
+```{r, t_max, eval=TRUE, echo=FALSE}
+df_err <- data.frame(t(sapply(seq(2, 20, 2), function(x) {
+      get_ci_omega(n_sims = n_sims, plot_graph = FALSE,
+                         t_max = set_units(x*60, s))
+    })))
+df_err[] <- lapply(df_err, unlist)
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(t_max / 60,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Magnitude of fluxes: amount of N applied
+Assume a range of amounts of N applied, with measurement noise ($\sigma_\chi$) of 20 nmol/mol.
+```{r, N_appl, eval=TRUE, echo=FALSE}
+v_N <- seq(20, 200, 20)
+v_N <- set_units(v_N, kg/ha)
+v_N <- set_units(v_N, nmol_n2o/m2)
+
+df_err <- data.frame(t(sapply(v_N, function(x) {
+      get_ci_omega(n_sims = n_sims, plot_graph = FALSE,
+                         sigma_chi = set_units(20, nmol_n2o / mol),
+                         N_appl = x)
+    })))
+df_err[] <- lapply(df_err, unlist)
+df_err$N_appl <- set_units(df_err$N_appl, nmol_n2o/m2)
+df_err$N_appl <- set_units(df_err$N_appl, kg/ha)
+
+cols <- c("CV" = "red", "Bias" = "blue")
+p <- ggplot(df_err, aes(N_appl,  omega_ci_norm_pc))
+p <- p + scale_colour_manual(name="", values = cols)
+p <- p + geom_line(aes(colour = "CV")) + geom_point(aes(colour = "CV"))
+p <- p + geom_line(aes(y = omega_bias_norm_pc, colour = "Bias")) + geom_point(aes(y = omega_bias_norm_pc, colour = "Bias"))
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+df_all <- rbind(df_all, df_err)
+```
+
+### Summary
+Tabulate values for specific system set-up.
+
+```{r, summary, eval=TRUE, echo=FALSE}
+# typical static chamber set-up
+df_gc <- get_ci_omega(n_sims = 1000, plot_graph = FALSE,
+                       sigma_chi = set_units(10, nmol_n2o / mol),
+                       n_days = 12,
+                       t_max = set_units(40*60, s),
+                       n_gas = 4)
+df_gc$system <- "GC"
+# typical skyline set-up
+df_sky <- get_ci_omega(n_sims = 1000, plot_graph = FALSE,
+                       sigma_chi = set_units(30, nmol_n2o / mol),
+                       height = set_units(1.0, m),
+                       n_days = 44,
+                       t_max = set_units(5*60, s),
+                       n_gas = 5*60/30) # every 30 s for 5 mins
+df_sky$system <- "Skyline"
+# typical QCL fast chamber set-up
+df_qcl <- get_ci_omega(n_sims = 1000, plot_graph = FALSE,
+                       sigma_chi = set_units(0.1, nmol_n2o / mol),
+                       n_days = 12,
+                       t_max = set_units(5*60, s),
+                       n_gas = 5*60/30) # every 30 s for 5 mins
+df_qcl$system <- "QCL-Fast chamber"
+
+df_sys <- rbind(df_gc, df_sky, df_qcl)
+
+p <- ggplot(df_sys, aes(system, omega_ci_norm_pc, fill = system))
+p <- p + geom_bar(stat = "identity")
+p <- p + ylab("Uncertainty in cumulative flux (%)")
+p
+
+knitr::kable(with(df_sys,
+  data.frame(system = system, omega_cv_pc = omega_ci_norm_pc,
+    omega_ci = omega_ci)))
+# extract typical or best value
+ci_cv <- subset(df_sys, system == "QCL-Fast chamber")$omega_ci_norm_pc
+```
+
+## Uncertainty in Between-Treatment Differences in Emission Factors
+The table above shows the typical uncertainty (95 % CI) in cumulative fluxes to be of the order of `r round(ci_cv, 0)` % of the true value. If we want to detect differences in cumulative fluxes between two treatments, the variance is additive, so this becomes `r round(sqrt(ci_cv^2 + ci_cv^2), 0) ` %. In practical terms, this means that the difference between cumulative fluxes (and therefore emission factors) in two treatments would need to be greater than around `r round(sqrt(ci_cv^2 + ci_cv^2), 0) `% of the mean to be statistically detectable.
+
+`get_ci_omega` also provides a `plot_histogram` option, which visualises a hypothesised treatment difference `trt_diff_obs` against the distribution of simulated emission factors and its empirical 95 % interval, directly illustrating whether such a difference would be detectable:
+
+```{r, treatment_diff, eval=TRUE, echo=FALSE}
+invisible(get_ci_omega(n_sims = 1000, plot_graph = FALSE, plot_histogram = TRUE,
+                       trt_diff_obs = 0.005))
+```

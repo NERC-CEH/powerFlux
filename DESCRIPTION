@@ -13,14 +13,19 @@ Depends:
 Imports:
     caTools,
     data.table,
+    fitdistrplus,
     ggforce,
     ggplot2,
+    mgcv,
     rlang (>= 0.4.11),
     units
 Suggests:
     here,
+    hrbrthemes,
+    Hmisc,
     knitr,
     pkgload,
+    plotly,
     rmarkdown,
     testthat,
     viridis
@@ -28,4 +33,4 @@ VignetteBuilder:
     knitr
 Encoding: UTF-8
 LazyData: true
-RoxygenNote: 7.2.3
+RoxygenNote: 7.3.3
