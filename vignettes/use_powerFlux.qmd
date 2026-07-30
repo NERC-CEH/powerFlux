@@ -10,17 +10,18 @@ vignette: >
 ---
 
 ```{r, eval=FALSE, include = FALSE}
-library(rmarkdown)
-system.time(render("use_powerFlux.Rmd", output_file = "use_powerFlux.html"))
+here::i_am("vignettes/use_powerFlux.qmd")
+library(quarto)
+system.time(quarto::quarto_render(here::here("vignettes/use_powerFlux.qmd")))
 ```
 
-```{r, attachPackages, eval = FALSE, echo = FALSE, warning=FALSE, message=FALSE}
+```{r, attachPackages, eval = TRUE, echo = FALSE, warning=FALSE, message=FALSE}
 library(here)
 library(units)
 library(ggplot2)
 library(ggforce)
 library(viridis)
-library(powerFlux)
+# library(powerFlux)
 pkgload::load_all(".")
 do_all <- FALSE # TRUE
 ```
@@ -48,7 +49,8 @@ install_github("NERC-CEH/powerFlux")
 ## Using the package
 Now we can load the package.
 ```{r}
-library(powerFlux)
+# library(powerFlux)
+pkgload::load_all(".")
 ```
 
 and attach some packages it depends upon:

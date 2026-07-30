@@ -13,8 +13,8 @@ output:
 <!-- README.md is generated from README.Rmd. Please edit that file -->
 
 ```{r, eval=FALSE, include = FALSE}
-library(rmarkdown)
-system.time(render("README.Rmd", output_file = "README.html"))
+library(quarto)
+system.time(quarto::quarto_render("README.qmd"))
 ```
 
 ## Introduction 
@@ -35,7 +35,8 @@ install_github("NERC-CEH/powerFlux")
 ## Using the package
 Now we can load the package, plus the units package on which it depends.
 ```{r, warning=FALSE, message=FALSE}
-library(powerFlux)
+# library(powerFlux)
+pkgload::load_all()
 library(units)
 ```
 

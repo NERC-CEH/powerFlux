@@ -6,3 +6,9 @@ inst/doc
 vignettes/*_cache/
 /doc/
 /Meta/
+
+# Quarto render output
+README.html
+README_files/
+vignettes/*.html
+vignettes/*_files/
