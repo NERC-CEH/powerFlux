@@ -77,7 +77,8 @@ get_ci_flux <- function(sigma_chi = units::set_units(25, nmol_n2o / mol),
                         height   = units::set_units(0.23, m),
                         sigma_t  = units::set_units(90, s),
                         n_gas = 10) {  # no. samples
-  ci_b <- sqrt(sigma_chi^2 / ((n_gas - 1) * sigma_t^2)) * 1.96
+  # df = n_gas - 2: residual df of a 2-parameter (intercept + slope) regression
+  ci_b <- sqrt(sigma_chi^2 / ((n_gas - 1) * sigma_t^2)) * qt(0.975, df = n_gas - 2)
   # convert ci_b from mol/mol/s to flux units mol/m2/s
   ci_flux <- ci_b * rho * height
   return(ci_flux)
@@ -271,7 +272,8 @@ get_ci_omega <- function(
     sigma_t = sigma_t,
     n_gas = n_gas
   )
-  sd_flux <- ci_flux / 1.96
+  # invert get_ci_flux's own critical value to recover the underlying noise sd
+  sd_flux <- ci_flux / qt(0.975, df = n_gas - 2)
 
   # add spatial variation
   # calculate mu_log from arithmetic mean mu
