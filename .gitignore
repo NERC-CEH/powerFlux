@@ -12,3 +12,6 @@ README.html
 README_files/
 vignettes/*.html
 vignettes/*_files/
+
+# Claude Code local settings
+.claude/
