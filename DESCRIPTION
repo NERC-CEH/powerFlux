@@ -22,7 +22,6 @@ Imports:
 Suggests:
     here,
     hrbrthemes,
-    Hmisc,
     knitr,
     pkgload,
     plotly,

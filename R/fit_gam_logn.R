@@ -47,9 +47,10 @@ fit_gam_logn <- function(df, t, Fn2o) {
   # 3. Calculate cumulative flux for dndc output by lognormal method
   result <- try(fit <- fitdistrplus::fitdist(t_mean, "lnorm", weights = as.integer(Fn2o_mean * 1e6 + 1)))
   if (inherits(result, "try-error")) { # fitdist didn't work
-    # use stats & Hmisc functions (requires Hmisc::wtd.var)
-    delta <- weighted.mean(log(t), (Fn2o_mean + 1))
-    k     <- sqrt(Hmisc::wtd.var(log(t), (Fn2o_mean + 1)))
+    # weighted log-moments fallback (t_mean, not t - t is just the column name)
+    w <- Fn2o_mean + 1
+    delta <- weighted.mean(log(t_mean), w)
+    k     <- sqrt(sum(w * (log(t_mean) - delta)^2) / (sum(w) - 1))
   } else { # use fit dist parameters
     delta <- as.numeric(fit$estimate["meanlog"])
     k     <- as.numeric(fit$estimate["sdlog"])
